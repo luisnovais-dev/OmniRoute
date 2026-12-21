@@ -2,7 +2,7 @@ import { updateProviderConnection } from "@/lib/db/providers";
 
 import { COOLDOWN_MS } from "../../config/errorConfig.ts";
 import { isOpencodeFreeTierRefusalForProvider } from "../../executors/opencodeGeoBlock.ts";
-import { isClientNotAllowedRefusal, PROVIDER_ERROR_TYPES } from "../../services/errorClassifier.ts";
+import { isPlanHarnessRefusal, PROVIDER_ERROR_TYPES } from "../../services/errorClassifier.ts";
 import { noteOpencodeFreeTierSkip } from "../../services/opencodeFreeTierSkip.ts";
 import { excludeConnectionForCooldown } from "./connectionCooldown.ts";
 import { recordAntigravityVerificationUrl } from "./antigravityVerificationState.ts";
@@ -45,29 +45,27 @@ export async function handleProjectRouteFailure(params: {
   ) {
     noteOpencodeFreeTierSkip(provider, Date.now(), undefined, params.targetModel);
   }
-  // #22785/#22914: client-allowlist / plan-harness refusal — every sibling
-  // connection gets the same verdict, so without a park routing re-selects
-  // this connection on every request (#22914: 23/23 retries, dashboard green).
-  // Park via rateLimitedUntil like GEO_BLOCKED/GCP_PROJECT_REQUIRED; the
-  // connection is never banned/expired and becomes eligible again when the
-  // cooldown lapses (or earlier when the operator fixes client/plan).
+  // #22914: plan-harness refusal — the plan, not the calling client, restricts
+  // use, so every request gets the same verdict and routing would otherwise
+  // re-select this connection every time (23/23 retries, dashboard green).
+  // Park via rateLimitedUntil like GEO_BLOCKED/GCP_PROJECT_REQUIRED; never
+  // banned/expired. Relay client allowlists (#23006) depend on the caller and
+  // are recorded without a park. Probe-origin failures (dashboard test) record
+  // the error but do not park the connection.
   // noauth has no DB row to park — the free-tier skip above covers that path.
   if (
     connectionId !== "noauth" &&
     statusCode === 403 &&
-    isClientNotAllowedRefusal(`${params.persistentMessage}\n${message}`)
+    isPlanHarnessRefusal(`${params.persistentMessage}\n${message}`)
   ) {
     await excludeConnectionForCooldown({
       connectionId,
       errorType: PROVIDER_ERROR_TYPES.PROJECT_ROUTE_ERROR,
       message: params.persistentMessage,
       statusCode,
-      cooldownMs: COOLDOWN_MS.clientNotAllowed,
-      // T-PROBE (#9817): a model test runs the chat route inside runAsProbe();
-      // a matching 403 there records the error but must never park the connection
-      // while probe isolation is on (the default). Mirrors the GEO_BLOCKED call.
+      cooldownMs: COOLDOWN_MS.planHarnessRefusal ?? 24 * 60 * 60 * 1000,
       skipCooldownForProbe: true,
-      label: "client not allowed",
+      label: "plan harness refusal",
       suffix: "routing to other accounts",
     });
   }

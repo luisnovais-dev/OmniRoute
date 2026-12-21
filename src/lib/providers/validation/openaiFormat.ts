@@ -242,7 +242,8 @@ export async function validateCommandCodeProvider({ apiKey, providerSpecificData
   // because API access is restricted to Provider tier. Fallback to probing /v1/generate.
   try {
     const generateUrl = `${baseUrl}/v1/generate`;
-    const generateHeaders = buildCommandCodeCliHeaders(cleanKey, randomUUID());
+    const sessionId = randomUUID();
+    const generateHeaders = buildCommandCodeCliHeaders(cleanKey, sessionId);
     applyCustomUserAgent(generateHeaders, providerSpecificData);
     applyCommandCodeZdrHeader(generateHeaders, providerSpecificData);
 
@@ -262,7 +263,7 @@ export async function validateCommandCodeProvider({ apiKey, providerSpecificData
       taste: "",
       skills: "",
       permissionMode: "standard",
-      threadId: randomUUID(),
+      threadId: sessionId,
       params: {
         model: validationModelId,
         stream: true,

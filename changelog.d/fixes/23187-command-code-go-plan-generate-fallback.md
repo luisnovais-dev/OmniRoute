@@ -1,0 +1,1 @@
+- **fix(providers):** Command Code Go-plan requests now fall back to `/v1/generate` with the official CLI identity (`User-Agent: cli`) and the complete CLI config envelope, so a request the Provider API refuses with 403 is served instead of parking the only connection for 24 hours ([#23187](https://github.com/cheaper-inference/OmniRoute/pull/23187))

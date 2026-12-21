@@ -9,7 +9,7 @@ delete process.env.COMMAND_CODE_VERSION;
 const { COMMAND_CODE_VERSION, buildCommandCodeCliHeaders } =
   await import("../../open-sse/executors/commandCode.ts");
 
-// The /alpha/generate fallback and the API-key probe mimic the official Command
+// The /v1/generate fallback and the API-key probe mimic the official Command
 // Code CLI. The CLI moved to `x-cli-environment: production` and `x-cli-surface: cli`
 // at 1.88.0 and keeps that shape in 1.96.2; OmniRoute once announced 1.15.1 / external,
 // which the upstream can fingerprint as a stale client.

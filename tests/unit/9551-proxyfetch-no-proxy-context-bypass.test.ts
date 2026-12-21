@@ -67,7 +67,7 @@ test("[9551] resolveProxyForRequest: context-proxy respects NO_PROXY=*", async (
 test("direct fetch context overrides an inherited proxy context", async () => {
   await runWithProxyContext({ type: "http", host: "127.0.0.1", port: 7897 }, () =>
     runWithDirectFetchContext(() => {
-      const resolved = resolveProxyForRequest("https://api.commandcode.ai/alpha/generate");
+      const resolved = resolveProxyForRequest("https://api.commandcode.ai/v1/generate");
       assert.equal(resolved.source, "direct");
       assert.equal(resolved.proxyUrl, null);
     })

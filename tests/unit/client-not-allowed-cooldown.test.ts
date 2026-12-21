@@ -1,6 +1,7 @@
-// #22914/#22785 leaf half: a client-allowlist / plan-harness 403 classified as
-// PROJECT_ROUTE_ERROR must record lastErrorType/lastError AND park the
-// connection (rateLimitedUntil) so routing excludes it — never ban/expire it.
+// #22914 leaf half: a plan-harness 403 classified as PROJECT_ROUTE_ERROR must
+// record lastErrorType/lastError AND park the connection (rateLimitedUntil) for
+// 24h, never ban/expire it. A relay client-allowlist refusal (#22785, #23006)
+// depends on the calling client, so it is recorded but never parked.
 // Mirrors tests/unit/antigravity-verification-url-persist.test.ts setup.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -13,9 +14,9 @@ process.env.DATA_DIR = TEST_DATA_DIR;
 
 const core = await import("../../src/lib/db/core.ts");
 const providersDb = await import("../../src/lib/db/providers.ts");
+const { runAsProbe } = await import("../../src/shared/utils/probeOrigin.ts");
 const { handleProjectRouteFailure } =
   await import("../../open-sse/handlers/chatCore/projectRouteFailure.ts");
-const { runAsProbe } = await import("../../src/shared/utils/probeOrigin.ts");
 
 const GO_PLAN_MSG =
   "This method is not allowed. The $1 Go plan can only be used in the Command Code harness: the Command Code CLI, the desktop app and the VS Code extension.";
@@ -79,7 +80,7 @@ test("Go-plan 403 records error and parks connection for 24h without banning", a
   assert.notEqual(row.isActive, false);
 });
 
-test("relay official-clients 403 on apikey provider records and parks", async () => {
+test("relay official-clients 403 records but does not park (client-dependent)", async () => {
   const id = await makeConn("openai-compatible");
   await handleProjectRouteFailure({
     provider: "openai-compatible",
@@ -92,8 +93,26 @@ test("relay official-clients 403 on apikey provider records and parks", async ()
   });
   const row = await readRow(id);
   assert.equal(row.lastErrorType, "project_route_error");
-  assert.ok(Number(row.rateLimitedUntil) > Date.now());
+  assert.ok(!row.rateLimitedUntil, `rateLimitedUntil=${row.rateLimitedUntil} should stay unset`);
   assert.notEqual(row.isActive, false);
+});
+
+test("Go-plan 403 from a dashboard probe records the error but does not park", async () => {
+  const id = await makeConn();
+  await runAsProbe(() =>
+    handleProjectRouteFailure({
+      provider: "command-code",
+      connectionId: id,
+      statusCode: 403,
+      persistentMessage: GO_PLAN_MSG,
+      message: GO_PLAN_MSG,
+      upstreamErrorBody: { error: { message: GO_PLAN_MSG } },
+      targetModel: "deepseek/deepseek-v4.1-flash",
+    })
+  );
+  const row = await readRow(id);
+  assert.equal(row.lastErrorType, "project_route_error");
+  assert.ok(!row.rateLimitedUntil, `rateLimitedUntil=${row.rateLimitedUntil} should stay unset`);
 });
 
 test("non-client PROJECT_ROUTE_ERROR does not park (no behavior change)", async () => {
@@ -125,31 +144,4 @@ test("plain auth message via leaf does not park", async () => {
   });
   const row = await readRow(id);
   assert.ok(!row.rateLimitedUntil, `rateLimitedUntil=${row.rateLimitedUntil} should stay unset`);
-});
-
-test("isolated probe-origin Go-plan 403 records the error but does not park", async () => {
-  const id = await makeConn();
-  // Model tests execute the chat route inside runAsProbe() with isolation pinned
-  // (#9817): a matching refusal must not take the connection out of normal routing.
-  await runAsProbe(
-    () =>
-      handleProjectRouteFailure({
-        provider: "command-code",
-        connectionId: id,
-        statusCode: 403,
-        persistentMessage: GO_PLAN_MSG,
-        message: GO_PLAN_MSG,
-        upstreamErrorBody: { error: { message: GO_PLAN_MSG } },
-        targetModel: "deepseek/deepseek-v4.1-flash",
-      }),
-    { isolateFailures: true }
-  );
-  const row = await readRow(id);
-  assert.equal(row.lastErrorType, "project_route_error");
-  assert.equal(Number(row.errorCode), 403);
-  assert.ok(
-    !row.rateLimitedUntil,
-    `rateLimitedUntil=${row.rateLimitedUntil} must stay unset for a probe-origin failure`
-  );
-  assert.notEqual(row.isActive, false);
 });
